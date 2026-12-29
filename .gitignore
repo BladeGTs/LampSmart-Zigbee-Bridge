@@ -1,0 +1,17 @@
+/.cache/
+/build/
+/backups/
+/sdkconfig
+/sdkconfig.old
+/managed_components/
+/dependencies.lock
+/dist/
+/var/cache/
+__pycache__/
+*.py[cod]
+*.bin
+*.elf
+*.log
+.env
+.env.*
+!.env.example

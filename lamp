@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+image=espressif/idf:v5.5.2
+run=(docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp
+     -e IDF_COMPONENT_MANAGER=0 -e IDF_TARGET=esp32c6
+     -v "$PWD:/project" -w /project)
+action=${1:-help}
+case "$action" in
+    test)
+        ./scripts/prepare.sh
+        cc -std=gnu17 -Wall -Wextra -Werror -I main main/command.c main/lamp_ad.c tests/command_test.c -o .cache/command_test
+        .cache/command_test
+        cc -std=gnu17 -Wall -Wextra -Werror -I main main/light_state.c tests/light_state_test.c -o .cache/light_state_test
+        .cache/light_state_test
+        cc -std=gnu17 -Wall -Wextra -Werror -I main main/bridge_filter.c tests/bridge_filter_test.c -o .cache/bridge_filter_test
+        .cache/bridge_filter_test
+        cc -std=gnu17 -Wall -Wextra -Werror -I main main/button.c tests/button_test.c -o .cache/button_test
+        .cache/button_test
+        exec python3 -B -m unittest discover -s tests -p 'test_*.py' ;;
+    build|build-preview)
+        ./scripts/prepare.sh
+        python3 scripts/prepare_zigbee.py
+        if [[ "$action" == build-preview ]]; then
+            exec python3 scripts/local_build.py --preview
+        fi
+        if [[ -x .cache/native/venv/bin/python && -f .cache/native/esp-idf-5.5.2/version.txt ]]; then
+            exec python3 scripts/local_build.py
+        fi
+        exec "${run[@]}" "$image" bash -ec 'idf.py build && python scripts/package.py' ;;
+    ports)
+        for port in /dev/ttyACM* /dev/ttyUSB* /dev/ttyCH*; do
+            [[ -c "$port" ]] || continue
+            echo "$port"
+            udevadm info -q property -n "$port" | grep -E '^ID_(MODEL|VENDOR|USB_DRIVER)=' || true
+        done
+        exit 0 ;;
+    probe|backup|flash|console|listen|check|join|watch|remote|remote-listen) ;;
+    *)
+        echo 'Usage: ./lamp {test|build|build-preview|ports} or ./lamp {probe|backup|flash|console|listen|check|join|watch|remote|remote-listen} /dev/ttyACM0'
+        exit 2 ;;
+esac
+port=$(realpath -e -- "${2:?Specify a serial port from ./lamp ports}")
+if [[ ! -c "$port" || ! "$port" =~ ^/dev/tty(ACM|USB|CH[[:alnum:]]*)[0-9]+$ ]]; then
+    echo "Expected a USB serial device, got $port" >&2
+    exit 2
+fi
+run+=(--device "$port:$port:rw" --group-add "$(stat -c %g "$port")")
+tool=(python -m esptool --chip esp32c6 --port "$port")
+case "$action" in
+    listen|check|join|watch|remote|remote-listen|console)
+        read_only=(docker run --rm --network none --cap-drop ALL --user "$(id -u):$(id -g)"
+                   --group-add "$(stat -c %g "$port")" --device "$port:$port:rw"
+                   -v "$PWD/scripts:/scripts:ro" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1)
+        if [[ -d .cache/serial-tools/serial ]]; then
+            read_only+=(-v "$PWD/.cache/serial-tools:/deps:ro" -e PYTHONPATH=/deps)
+            image=python:3.12-slim
+        fi
+        if [[ "$action" == remote || "$action" == remote-listen ]]; then
+            exec "${read_only[@]}" "$image" python -u /scripts/remote.py "$port" "$action"
+        elif [[ "$action" == listen ]]; then
+            exec "${read_only[@]}" "$image" python -u /scripts/listen.py "$port" "$action"
+        elif [[ "$action" != console ]]; then
+            exec "${read_only[@]}" "$image" python -u /scripts/zigbee.py "$port" "$action"
+        fi
+        exec "${read_only[@]}" -it "$image" python -m serial.tools.miniterm --raw --echo --dtr 0 --rts 0 "$port" 115200 ;;
+    probe) exec "${run[@]}" "$image" "${tool[@]}" flash_id ;;
+    backup)
+        umask 077
+        mkdir -p backups
+        file=backups/esp32c6-$(date +%Y%m%d-%H%M%S).bin
+        [[ ! -e "$file" && ! -e "$file.part" ]] || exit 1
+        "${run[@]}" "$image" "${tool[@]}" --baud 460800 read_flash 0 ALL "$file.part"
+        mv "$file.part" "$file"
+        sha256sum "$file" | tee "$file.sha256" ;;
+    flash)
+        [[ -s build/lamp_c6.bin ]] || { echo 'Run ./lamp build first' >&2; exit 1; }
+        exec "${run[@]}" "$image" idf.py -p "$port" flash ;;
+esac

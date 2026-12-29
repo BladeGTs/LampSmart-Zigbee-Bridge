@@ -1,0 +1,4 @@
+lamp text eol=lf
+*.sh text eol=lf
+# A single space marks an empty context line in unified diffs.
+*.patch text eol=lf whitespace=-blank-at-eol

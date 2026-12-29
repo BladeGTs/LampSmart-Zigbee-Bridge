@@ -1,0 +1,138 @@
+--- a/src/lampsmart_ble.c
++++ b/src/lampsmart_ble.c
+@@ -25,6 +25,7 @@
+ #define LAMPSMART_CMD_TURN_ON 0x10
+ #define LAMPSMART_CMD_TURN_OFF 0x11
+ #define LAMPSMART_CMD_DIM 0x21
++#define LAMPSMART_CMD_NIGHT 0x23
+ 
+ #define LAMPSMART_DEVICE_TYPE_LAMP 0x0100
+ #define LAMPSMART_MAX_PACKET_LEN 31
+@@ -239,7 +240,7 @@
+ static size_t lampsmart_build_v3_packet(const lampsmart_packet_cmd_t *command, uint8_t *buffer)
+ {
+     uint16_t            seed = lampsmart_random_seed();
+-    const uint8_t       header[] = { 0x02, 0x01, 0x02, 0x1B, 0x16, 0xF0, 0x08, 0x10, 0x80, 0x00 };
++    const uint8_t       header[] = { 0x02, 0x01, 0x19, 0x1B, 0x03, 0xF0, 0x08, 0x30, 0x80, 0x00 };
+     lampsmart_adv_v3_t *pkt = (lampsmart_adv_v3_t *)buffer;
+ 
+     memset(pkt, 0, sizeof(*pkt));
+@@ -279,8 +280,9 @@
+     pkt->fields.arg2 = 0;
+     pkt->fields.tx_count = command->tx_count;
+     pkt->fields.outs = 0;
+-    pkt->fields.src = (uint8_t)(seed ^ 1U);
+-    pkt->fields.reserved_2 = (uint8_t)(seed ^ 1U);
++    // LampSmart Pro includes bits 16..23 of the group in this byte.
++    pkt->fields.src = (uint8_t)(seed ^ (command->identifier >> 16));
++    pkt->fields.reserved_2 = (uint8_t)seed;
+     pkt->fields.seed = htons(seed);
+ 
+     if (command->command == LAMPSMART_CMD_PAIR) {
+@@ -295,14 +297,15 @@
+ 
+ static size_t lampsmart_build_v1a_packet(const lampsmart_packet_cmd_t *command, uint8_t *buffer)
+ {
+-    static const uint8_t header[] = { 0x02, 0x01, 0x02, 0x1B, 0x03, 0x77, 0xF8 };
++    static const uint8_t header[] = { 0x02, 0x01, 0x19, 0x1B, 0x03, 0x77, 0xF8 };
+     const size_t         offset = sizeof(header);
+ 
+     memcpy(buffer, header, sizeof(header));
+     lampsmart_build_v1_base(command, buffer, offset);
+ 
+-    *(uint16_t *)&buffer[29] = htons(lampsmart_crc16_be(
++    const uint16_t crc = htons(lampsmart_crc16_be(
+         &buffer[offset + 8], 14, lampsmart_crc16_be(&buffer[offset + 1], 5, 0xFFFFU)));
++    memcpy(buffer + 29, &crc, sizeof(crc));
+ 
+     for (size_t i = offset; i < LAMPSMART_MAX_PACKET_LEN; i++) {
+         buffer[i] = lampsmart_reverse_byte(buffer[i]);
+@@ -314,7 +317,7 @@
+ 
+ static size_t lampsmart_build_v1b_packet(const lampsmart_packet_cmd_t *command, uint8_t *buffer)
+ {
+-    static const uint8_t header[] = { 0x02, 0x01, 0x02, 0x1B, 0x03, 0xF9, 0x08, 0x49 };
++    static const uint8_t header[] = { 0x02, 0x01, 0x19, 0x1B, 0x03, 0xF9, 0x08, 0x49 };
+     const size_t         offset = sizeof(header);
+ 
+     memcpy(buffer, header, sizeof(header));
+@@ -331,6 +334,15 @@
+ 
+ static size_t lampsmart_build_packet(const lampsmart_packet_cmd_t *command, uint8_t *buffer)
+ {
++    // Only ordinary light control may reach the advertising queue.
++    const bool night = command->variant == LAMPSMART_VARIANT_1A &&
++                       command->command == LAMPSMART_CMD_NIGHT &&
++                       command->arg0 == 0 && command->arg1 == 0;
++    if (!night && command->command != LAMPSMART_CMD_TURN_ON &&
++        command->command != LAMPSMART_CMD_TURN_OFF &&
++        command->command != LAMPSMART_CMD_DIM)
++        return 0;
++
+     switch (command->variant) {
+     case LAMPSMART_VARIANT_3:
+     case LAMPSMART_VARIANT_2:
+@@ -406,6 +418,9 @@
+         if ((bits & BIT_ADV_STOP) == 0)
+             ESP_LOGE(LAMPSMART_TAG, "advertisement job failed: %s",
+                      esp_err_to_name(ESP_ERR_TIMEOUT));
++        else
++            ESP_LOGI(LAMPSMART_TAG, "BLE advertising completed, %u ms",
++                     (unsigned)job.duration_ms);
+     }
+ }
+ 
+@@ -450,6 +465,10 @@
+     if (xSemaphoreTake(s_send_lock, pdMS_TO_TICKS(1000)) != pdTRUE)
+         return ESP_ERR_TIMEOUT;
+ 
++    // A restart used to replay sequence 1,2,... even after a short brownout.
++    // Keep the proven one-byte V1A wire format and skip zero on wrap.
++    if (!ctx->tx_count && ctx->cfg.variant == LAMPSMART_VARIANT_1A)
++        ctx->tx_count = (uint8_t)(16U + esp_random() % 192U);
+     ctx->tx_count++;
+     if (ctx->tx_count == 0U)
+         ctx->tx_count = 1U;
+@@ -467,6 +486,8 @@
+     else
+         rc = ESP_FAIL;
+ 
++    if (rc == ESP_OK)
++        ESP_LOGI(LAMPSMART_TAG, "BLE queued cmd=%02x seq=%u", cmd, ctx->tx_count);
+     xSemaphoreGive(s_send_lock);
+     return rc;
+ }
+@@ -599,6 +620,21 @@
+     return err;
+ }
+ 
++esp_err_t lampsmart_ble_night(lampsmart_ble_t light)
++{
++    lampsmart_ble_ctx_t *ctx = lampsmart_ctx(light);
++    if (ctx == NULL)
++        return ESP_ERR_INVALID_ARG;
++    if (ctx->cfg.variant != LAMPSMART_VARIANT_1A)
++        return ESP_ERR_NOT_SUPPORTED;
++
++    // LampSmart's night button sends this command alone, even from off.
++    esp_err_t err = lampsmart_send_command(light, LAMPSMART_CMD_NIGHT, 0, 0);
++    if (err == ESP_OK)
++        ctx->is_off = false;
++    return err;
++}
++
+ esp_err_t lampsmart_ble_turn_off(lampsmart_ble_t light)
+ {
+     lampsmart_ble_ctx_t *ctx = lampsmart_ctx(light);
+--- a/include/lampsmart_ble.h
++++ b/include/lampsmart_ble.h
+@@ -118,6 +118,9 @@
+  */
+ esp_err_t lampsmart_ble_turn_on(lampsmart_ble_t light);
+ 
++/** @brief Queue the native V1A night command. Other variants return ESP_ERR_NOT_SUPPORTED. */
++esp_err_t lampsmart_ble_night(lampsmart_ble_t light);
++
+ /**
+  * @brief Queue a LampSmart light-off command for BLE transmission.
+  *
