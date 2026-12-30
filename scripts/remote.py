@@ -5,7 +5,8 @@ import time
 import serial
 
 
-BUTTON_FIRMWARE = ("0.6.0", "0.7.0", "0.8.0", "0.8.1", "0.8.2")
+BUTTON_FIRMWARE = ("0.6.0", "0.7.0", "0.8.0", "0.8.1", "0.8.2",
+                   "0.9.0-rc1", "0.9.0-rc2", "0.9.0-rc3", "0.9.0-rc4", "0.9.0")
 PASSIVE_FIRMWARE = ("0.5.0-rc2", "0.5.0-rc3", *BUTTON_FIRMWARE)
 
 

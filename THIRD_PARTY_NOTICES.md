@@ -34,6 +34,15 @@
 Copyright (c) 2019 - 2025  @NicoIIT
 ```
 
+### Радиопротокол Xiaomi MJGJD01YL
+
+При разработке [кодировщика пакетов](main/xiaomi_packet.c) и
+[драйвера nRF24L01+](main/xiaomi_radio.c) использованы описания формата пакетов,
+радиоканалов и синхронизации приёма в проектах
+[lamperez/xiaomi-lightbar-nrf24](https://github.com/lamperez/xiaomi-lightbar-nrf24)
+и [ebinf/lightbar2mqtt](https://github.com/ebinf/lightbar2mqtt).
+В тестах используется синтетический идентификатор пульта.
+
 ## Компоненты прошивки
 
 ### ESP-IDF и esp-zigbee-lib

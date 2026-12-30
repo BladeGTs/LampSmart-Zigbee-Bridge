@@ -17,6 +17,8 @@ case "$action" in
         .cache/bridge_filter_test
         cc -std=gnu17 -Wall -Wextra -Werror -I main main/button.c tests/button_test.c -o .cache/button_test
         .cache/button_test
+        cc -std=gnu17 -Wall -Wextra -Werror -I main main/xiaomi_packet.c tests/xiaomi_packet_test.c -o .cache/xiaomi_packet_test
+        .cache/xiaomi_packet_test
         exec python3 -B -m unittest discover -s tests -p 'test_*.py' ;;
     build|build-preview)
         ./scripts/prepare.sh

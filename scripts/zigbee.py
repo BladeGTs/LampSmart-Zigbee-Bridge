@@ -8,7 +8,8 @@ import serial
 STATUS_KEYS = ("zb", "rx", "tx", "on", "level", "mireds",
                "probe", "miss", "retries", "reset", "lqi", "ble_dbm", "adv_ms")
 RECOVERING = ("checking", "reconnecting")
-BUTTON_FIRMWARE = ("0.6.0", "0.7.0", "0.8.0", "0.8.1", "0.8.2")
+BUTTON_FIRMWARE = ("0.6.0", "0.7.0", "0.8.0", "0.8.1", "0.8.2",
+                   "0.9.0-rc1", "0.9.0-rc2", "0.9.0-rc3", "0.9.0-rc4", "0.9.0")
 
 
 def run(name, action):
@@ -66,8 +67,8 @@ def run(name, action):
                         deadline = now + 68
                     elif requested and state == "idle":
                         raise SystemExit("Join window ended")
-            elif text.startswith(("BOOT ", "LAMP ", "REMOTE ", "WARN BLE ", "ERR", "E (", "W (")) or any(
-                x in text for x in ("App version:", "LAMP_ZB:", "LAMPSMART_BLE:", "ZB control", "ZB searching",
+            elif text.startswith(("BOOT ", "BAR ", "LAMP ", "REMOTE ", "WARN BLE ", "ERR", "E (", "W (")) or any(
+                x in text for x in ("App version:", "LAMP_ZB:", "LAMPSMART_BLE:", "ZB control", "ZB bar", "ZB searching",
                                     "Guru Meditation", "abort()", "assert failed", "Backtrace:",
                                     "ESP_ERROR_CHECK failed", "ESP-ROM:", "Zigbee assertion")
             ):

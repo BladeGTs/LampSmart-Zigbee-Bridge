@@ -23,7 +23,26 @@ static command_t parse(char *text)
     char *verb = strtok_r(text, " \t", &save);
     if (!verb) return cmd;
     char *arg = strtok_r(NULL, " \t", &save);
-    if (!strcmp(verb, "light")) {
+    if (!strcmp(verb, "bar")) {
+        if (arg && !strcmp(arg, "sync")) {
+            char *state = strtok_r(NULL, " \t", &save);
+            if (!state || strtok_r(NULL, " \t", &save)) return cmd;
+            if (!strcmp(state, "on")) return (command_t){.action = CMD_BAR, .bar = BAR_SYNC_ON};
+            if (!strcmp(state, "off")) return (command_t){.action = CMD_BAR, .bar = BAR_SYNC_OFF};
+            return cmd;
+        }
+        static const struct { const char *name; bar_action_t action; } actions[] = {
+            {"check", BAR_CHECK}, {"status", BAR_STATUS}, {"listen", BAR_LISTEN},
+            {"stop", BAR_STOP}, {"save", BAR_SAVE}, {"toggle", BAR_TOGGLE},
+            {"brighter", BAR_BRIGHTER}, {"dimmer", BAR_DIMMER},
+            {"warmer", BAR_WARMER}, {"cooler", BAR_COOLER},
+        };
+        if (!arg || strtok_r(NULL, " \t", &save)) return cmd;
+        for (size_t i = 0; i < sizeof(actions) / sizeof(*actions); ++i) {
+            if (!strcmp(arg, actions[i].name))
+                return (command_t){.action = CMD_BAR, .bar = actions[i].action};
+        }
+    } else if (!strcmp(verb, "light")) {
         unsigned brightness, warmth;
         if (!percent(arg, &brightness) ||
             !percent(strtok_r(NULL, " \t", &save), &warmth) ||
@@ -36,6 +55,7 @@ static command_t parse(char *text)
         if (!strcmp(verb, "help")) cmd.action = CMD_HELP;
         else if (!strcmp(verb, "status")) cmd.action = CMD_STATUS;
         else if (!strcmp(verb, "join")) cmd.action = CMD_JOIN;
+        else if (!strcmp(verb, "announce")) cmd.action = CMD_ANNOUNCE;
         else if (!strcmp(verb, "remote-mode")) cmd.action = CMD_REMOTE_MODE;
         else if (!strcmp(verb, "remote-listen")) cmd.action = CMD_REMOTE_LISTEN;
         else if (!strcmp(verb, "on")) cmd.action = CMD_ON;

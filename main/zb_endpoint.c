@@ -40,7 +40,7 @@ static esp_zb_attribute_list_t *temperature_cluster(uint16_t mireds)
     return color;
 }
 
-esp_zb_ep_list_t *lamp_endpoint_create(light_state_t initial)
+static esp_zb_cluster_list_t *light_clusters(light_state_t initial, char *model)
 {
     // The HA preset supplies Basic, Identify, Groups, Scenes and On/Off servers.
     esp_zb_on_off_light_cfg_t cfg = ESP_ZB_DEFAULT_ON_OFF_LIGHT_CONFIG();
@@ -54,7 +54,6 @@ esp_zb_ep_list_t *lamp_endpoint_create(light_state_t initial)
     if (!basic) return NULL;
     // ZCL character strings start with their length in bytes.
     static char manufacturer[] = "\x03" "DIY";
-    static char model[] = "\x0e" "C6 Lamp Bridge";
     ESP_ERROR_CHECK(esp_zb_basic_cluster_add_attr(
         basic, ESP_ZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, manufacturer));
     ESP_ERROR_CHECK(esp_zb_basic_cluster_add_attr(
@@ -81,7 +80,13 @@ esp_zb_ep_list_t *lamp_endpoint_create(light_state_t initial)
     if (!color) return NULL;
     ESP_ERROR_CHECK(esp_zb_cluster_list_add_color_control_cluster(
         clusters, color, ESP_ZB_ZCL_CLUSTER_SERVER_ROLE));
+    return clusters;
+}
 
+esp_zb_ep_list_t *lamp_endpoint_create(light_state_t initial, const light_state_t *bar_initial)
+{
+    static char lamp_model[] = "\x0e" "C6 Lamp Bridge";
+    static char bar_model[] = "\x0e" "C6 Monitor Bar";
     esp_zb_ep_list_t *endpoints = esp_zb_ep_list_create();
     if (!endpoints) return NULL;
     esp_zb_endpoint_config_t endpoint = {
@@ -90,6 +95,13 @@ esp_zb_ep_list_t *lamp_endpoint_create(light_state_t initial)
         .app_device_id = HA_COLOR_TEMPERATURE_LIGHT,
         .app_device_version = 0,
     };
-    ESP_ERROR_CHECK(esp_zb_ep_list_add_ep(endpoints, clusters, endpoint));
+    esp_zb_cluster_list_t *lamp = light_clusters(initial, lamp_model);
+    if (!lamp || esp_zb_ep_list_add_ep(endpoints, lamp, endpoint) != ESP_OK) return NULL;
+    if (bar_initial) {
+        // Each endpoint needs its own ZCL store, including Groups and Scenes.
+        esp_zb_cluster_list_t *bar = light_clusters(*bar_initial, bar_model);
+        endpoint.endpoint = BAR_ENDPOINT;
+        if (!bar || esp_zb_ep_list_add_ep(endpoints, bar, endpoint) != ESP_OK) return NULL;
+    }
     return endpoints;
 }

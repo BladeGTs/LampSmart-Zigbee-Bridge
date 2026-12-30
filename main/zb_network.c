@@ -1,6 +1,5 @@
 #include "zb_network.h"
 #include "zigbee.h"
-#include "zb_endpoint.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -163,8 +162,7 @@ static void connected(void)
     last_lqi = -1;
     network = CHECKING;
     next_probe = now_ms() + 2000;
-    ESP_LOGI(TAG, "ZB joined channel=%u endpoint=%u, checking coordinator",
-             esp_zb_get_current_channel(), LAMP_ENDPOINT);
+    ESP_LOGI(TAG, "ZB joined channel=%u, checking coordinator", esp_zb_get_current_channel());
 }
 
 static void contact(int64_t now)

@@ -1,4 +1,7 @@
 /.cache/
+/.codex-attachments/
+/output/
+/tmp/
 /build/
 /backups/
 /sdkconfig

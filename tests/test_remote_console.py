@@ -7,6 +7,9 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 
+MULTI_MODULE_FIRMWARE = (b"0.9.0-rc1", b"0.9.0-rc2", b"0.9.0-rc3", b"0.9.0-rc4", b"0.9.0")
+
+
 class Port:
     def __init__(self, firmware, pairing=b"disabled", state=b"joined"):
         self.firmware = firmware
@@ -85,7 +88,7 @@ class TestRemoteConsole(unittest.TestCase):
     def test_button_pairing(self):
         for action, command in (("remote", b"remote-mode\n"), ("remote-listen", b"remote-listen\n")):
             with self.subTest(action=action):
-                for fw in (b"0.6.0", b"0.7.0", b"0.8.0", b"0.8.1", b"0.8.2"):
+                for fw in (b"0.6.0", b"0.7.0", b"0.8.0", b"0.8.1", b"0.8.2", *MULTI_MODULE_FIRMWARE):
                     self.assertEqual(self.run_session(action, fw, True, b"button"), [command])
                     self.assertEqual(self.run_session(action, fw, False), [])
                 for fw in (b"0.5.0-rc3", b"0.6.1", b"0.8.3"):
@@ -104,11 +107,13 @@ class TestRemoteConsole(unittest.TestCase):
 class TestZigbeeConsole(unittest.TestCase):
     def test_read_only(self):
         messages = [b"BOOT pressed", b"LAMP ready", b"REMOTE standby",
-                    b"WARN BLE advertising power set failed: ESP_FAIL"]
+                    b"WARN BLE advertising power set failed: ESP_FAIL",
+                    b"BAR SPI OK", b"ZB bar ep=2 level=254 complete tx=18"]
         for action in ("watch", "check"):
             for fw, pairing in ((b"0.5.0-rc3", b"disabled"), (b"0.6.0", b"button"),
                                 (b"0.7.0", b"button"), (b"0.8.0", b"button"),
-                                (b"0.8.1", b"button"), (b"0.8.2", b"button")):
+                                (b"0.8.1", b"button"), (b"0.8.2", b"button"),
+                                *((version, b"button") for version in MULTI_MODULE_FIRMWARE)):
                 for state in (b"idle", b"joined"):
                     with self.subTest(action=action, firmware=fw, state=state):
                         fake = Port(fw, pairing, state)
@@ -139,7 +144,7 @@ class TestZigbeeConsole(unittest.TestCase):
         self.assertEqual(set(fake.writes), {b"status\n"})
 
     def test_explicit_join_from_idle_once(self):
-        for fw in (b"0.8.0", b"0.8.1", b"0.8.2"):
+        for fw in (b"0.8.0", b"0.8.1", b"0.8.2", *MULTI_MODULE_FIRMWARE):
             with self.subTest(firmware=fw):
                 fake = Port(fw, b"button", b"idle")
                 with patch("builtins.print") as output:
@@ -158,7 +163,7 @@ class TestZigbeeConsole(unittest.TestCase):
         self.assertTrue(5 <= fake.now < 10)
 
     def test_watch_tracks_link_metrics_but_not_uptime(self):
-        fake = Port(b"0.8.2", b"button")
+        fake = Port(b"0.9.0", b"button")
         fields = dict(probe=0, miss=0, retries=0, reset=1, lqi=100, ble_dbm=20, adv_ms=800)
         for name in (None, *fields):
             if name:
@@ -175,6 +180,7 @@ class TestZigbeeConsole(unittest.TestCase):
         for fw, pairing in ((b"0.6.0", b"disabled"), (b"0.5.0-rc3", b"button"),
                             (b"0.6.1", b"button"), (b"0.8.0", b"disabled"),
                             (b"0.8.1", b"disabled"), (b"0.8.2", b"disabled"),
+                            *((version, b"disabled") for version in MULTI_MODULE_FIRMWARE),
                             (b"0.8.3", b"button")):
             with self.subTest(firmware=fw):
                 fake = Port(fw, pairing)

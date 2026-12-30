@@ -20,6 +20,26 @@ int main(void)
     assert(parse_line("  pair  ").action == CMD_INVALID);
     assert(parse_line("on").action == CMD_ON);
     assert(parse_line("off").action == CMD_OFF);
+    const struct { const char *text; bar_action_t action; } bar_commands[] = {
+        {"bar check", BAR_CHECK}, {"bar listen", BAR_LISTEN}, {"bar status", BAR_STATUS},
+        {"bar stop", BAR_STOP}, {"bar save", BAR_SAVE}, {"bar brighter", BAR_BRIGHTER},
+        {"bar dimmer", BAR_DIMMER}, {"bar warmer", BAR_WARMER}, {"bar cooler", BAR_COOLER},
+        {"bar toggle", BAR_TOGGLE}, {"bar sync on", BAR_SYNC_ON}, {"bar sync off", BAR_SYNC_OFF},
+    };
+    for (size_t i = 0; i < sizeof(bar_commands) / sizeof(*bar_commands); i++) {
+        command_t cmd = parse_line(bar_commands[i].text);
+        assert(cmd.action == CMD_BAR && cmd.bar == bar_commands[i].action);
+    }
+    assert(parse_line("bar").action == CMD_INVALID);
+    assert(parse_line("bar save 123").action == CMD_INVALID);
+    assert(parse_line("bar pair").action == CMD_INVALID);
+    assert(parse_line("bar toggle toggle").action == CMD_INVALID);
+    assert(parse_line("bar on").action == CMD_INVALID);
+    assert(parse_line("bar sync").action == CMD_INVALID);
+    assert(parse_line("bar sync on off").action == CMD_INVALID);
+    assert(parse_line("bar sync toggle").action == CMD_INVALID);
+    assert(parse_line("announce").action == CMD_ANNOUNCE);
+    assert(parse_line("announce now").action == CMD_INVALID);
     const struct { const char *verb; action_t action; } presets[] = {
         {"night", CMD_NIGHT}, {"temp", CMD_TEMP_CYCLE}, {"half", CMD_HALF_FULL},
         {"evening", CMD_NIGHT}, {"use-moon", CMD_USE_MOON}, {"use-mix", CMD_USE_MIX},

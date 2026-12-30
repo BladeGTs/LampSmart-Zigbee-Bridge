@@ -20,6 +20,9 @@
 #include "bridge_filter.h"
 #include "zigbee.h"
 #include "zb_network.h"
+#include "xiaomi_bridge.h"
+#include "esp_zigbee_core.h"
+#include "zdo/esp_zigbee_zdo_command.h"
 
 static const lampsmart_variant_t variants[] = {
     LAMPSMART_VARIANT_3, LAMPSMART_VARIANT_2,
@@ -179,6 +182,22 @@ static void execute(bool usb, command_t cmd)
         reply(usb, "status | join | v3 v2 v1a v1b | on | off | light <brightness 0-100> <warmth 0-100> | swap");
         reply(usb, "night | evening | temp | half | brighter | dimmer | warmer | cooler");
         reply(usb, "CH343 only: use-moon | use-mix | remote-mode | remote-listen");
+        reply(usb, "CH343 only: announce | bar <check|listen|status|stop|save|brighter|dimmer|warmer|cooler|toggle|sync on|sync off>");
+        return;
+    case CMD_ANNOUNCE:
+        // A device announcement leaves the network and all bindings intact.
+        if (usb || !zb_network_joined() || !esp_zb_lock_acquire(pdMS_TO_TICKS(350))) {
+            reply(usb, "ERR announce requires CH343 and an active Zigbee network");
+            return;
+        }
+        bool joined = zb_network_joined() && esp_zb_bdb_dev_joined();
+        if (joined) esp_zb_zdo_device_announcement_req();
+        esp_zb_lock_release();
+        reply(usb, joined ? "ZB announcement requested" : "ERR Zigbee disconnected");
+        return;
+    case CMD_BAR:
+        if (usb) reply(usb, "ERR use CH343 for Xiaomi diagnostics");
+        else xiaomi_bridge_command(cmd.bar);
         return;
     case CMD_USE_MOON:
     case CMD_USE_MIX: {
@@ -320,15 +339,16 @@ void app_main(void)
     line_t uart_line = {0}, usb_line = {0};
     bool controls_ready = controls_init();
     remote_check_boot(cfg.variant == LAMPSMART_VARIANT_1A, cfg.group_id, controls_ready);
-    bridge_start(current);
+    bridge_start(current, xiaomi_bridge_init(settings));
     status(false);
     for (;;) {
         receive(&uart_line, false);
         receive(&usb_line, true);
         poll_bridge();
+        xiaomi_bridge_poll();
         bool quiet = !filter.pending && !save_at;
         controls_poll(cfg.variant == LAMPSMART_VARIANT_1A && quiet);
         if (quiet && (!controls_ready || !controls_pressed())) zb_network_maintenance();
-        vTaskDelay(pdMS_TO_TICKS(20));
+        vTaskDelay(xiaomi_bridge_listening() ? 1 : pdMS_TO_TICKS(20));
     }
 }
